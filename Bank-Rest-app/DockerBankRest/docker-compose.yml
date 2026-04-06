@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: DockerBankRest/dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/bankdb
+      - SPRING_DATASOURCE_USERNAME=bankuser
+      - SPRING_DATASOURCE_PASSWORD=bankpass
+      - JWT_SECRET=myJwtSecretKeyMustBeAtLeast32CharactersLongForHS256SecurityStandardMinimumRequirementIs256Bits
+      - ENCRYPTION_SECRET=SuperSecretEncryptionKey1234567890ABCDEF
+      - LOGGING_LEVEL_COM_BANK=DEBUG
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - bank-network
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: bankdb
+      POSTGRES_USER: bankuser
+      POSTGRES_PASSWORD: bankpass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bankuser -d bankdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - bank-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  bank-network:
+    driver: bridge

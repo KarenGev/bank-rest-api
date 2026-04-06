@@ -1,0 +1,12 @@
+{
+  "urls": [
+    {
+      "name": "🏦 Bank Cards API",
+      "url": "/v3/api-docs.yaml"
+    }
+  ],
+  "deepLinking": true,
+  "tryItOutEnabled": true,
+  "filter": true,
+  "operationsSorter": "method"
+}

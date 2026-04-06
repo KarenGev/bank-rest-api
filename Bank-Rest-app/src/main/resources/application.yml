@@ -1,0 +1,53 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://postgres:5432/bankdb
+#    url: jdbc:postgresql://localhost:5432/bankdb
+    username: bankuser
+    password: bankpass
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  liquibase:
+    change-log: classpath:db/migration/master.xml
+
+jwt:
+  secret: ${JWT_SECRET:myJwtSecretKeyMustBeAtLeast32CharactersLongForHS256SecurityStandardMinimumRequirementIs256Bits}
+  expiration: 86400000
+
+app:
+  encryption:
+    secret-key: ${ENCRYPTION_SECRET:SuperSecretEncryptionKey1234567890ABCDEF}
+
+logging:
+  level:
+    com.example.bankcards: DEBUG
+    org.springframework.security: DEBUG
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    urls:
+      - name: "Bank API Docs"
+        url: "/docs/openapi.yaml"
+    config-url: /v3/api-docs/swagger-config.json
+    api-docs:
+      enabled: false
+    paths-to-match:
+      - /api/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,liquibase
+  endpoint:
+    health:
+      show-details: always
+
+server:
+  port: 8080
+  error:
+    include-message: always

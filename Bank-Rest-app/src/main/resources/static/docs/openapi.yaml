@@ -1,0 +1,632 @@
+openapi: 3.0.3
+info:
+  title: Bank Cards API
+  description: |
+    Система управления банковскими картами с JWT авторизацией.
+    
+    **Роли:**
+    - `ADMIN`: CRUD пользователей/карт, активация
+    - `USER`: Свои карты, переводы, история
+    
+    **Безопасность:** JWT Bearer token
+    **Шифрование:** AES номера карт
+    **БД:** PostgreSQL + Liquibase
+  version: 1.0.0
+  contact:
+    name: Bank API Team
+    email: support@bank.com
+
+servers:
+  - url: http://localhost:8080
+    description: Development
+  - url: https://api.bank.com
+    description: Production
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Аутентификация
+    description: Регистрация и JWT токены
+  - name: Админ
+    description: Управление пользователями (ADMIN only)
+  - name: Карты
+    description: CRUD карт, пополнение, блокировка
+  - name: Транзакции
+    description: Переводы между своими картами
+
+paths:
+  /auth/login:
+    post:
+      tags: [Аутентификация]
+      summary: Получить JWT токен
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JwtRequest'
+      responses:
+        '200':
+          description: Токен выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JwtResponse'
+        '401':
+          description: Неверный логин/пароль
+
+  /api/user:
+    get:
+      tags: [Админ]
+      summary: Список пользователей (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PageNumber'
+        - $ref: '#/components/parameters/PageSize'
+        - name: username
+          in: query
+          schema:
+            type: string
+            example: "admin"
+        - name: role
+          in: query
+          schema:
+            type: string
+            enum: [ADMIN, USER]
+      responses:
+        '200':
+          description: Список пользователей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfUserResponse'
+        '403':
+          description: Нет прав ADMIN
+
+    post:
+      tags: [Админ]
+      summary: Создать пользователя (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRequest'
+      responses:
+        '200':
+          description: Пользователь создан
+        '400':
+          description: Ошибка валидации
+        '409':
+          description: Логин занят
+
+  /api/user/{id}:
+    get:
+      tags: [Админ]
+      summary: Пользователь по ID (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 1
+      responses:
+        '200':
+          description: Пользователь
+        '404':
+          description: Не найден
+
+    put:
+      tags: [Админ]
+      summary: Обновить пользователя (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRequest'
+      responses:
+        '200':
+          description: Обновлен
+        '404':
+          description: Не найден
+
+    delete:
+      tags: [Админ]
+      summary: Удалить пользователя (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Удален
+        '400':
+          description: Активные карты
+        '404':
+          description: Не найден
+
+  /api/cards:
+    get:
+      tags: [Карты]
+      summary: Список карт (USER свои, ADMIN все)
+      parameters:
+        - $ref: '#/components/parameters/PageNumber'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/CardStatus'
+        - name: cardNumberMask
+          in: query
+          schema:
+            type: string
+            example: "3456"
+      responses:
+        '200':
+          description: Список карт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfCardResponse'
+
+    post:
+      tags: [Карты]
+      summary: Создать карту (ADMIN)
+      parameters:
+        - name: targetUsername
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "user"
+      responses:
+        '200':
+          description: Карта создана
+        '404':
+          description: Пользователь не найден
+        '409':
+          description: Карта с номером существует
+        '403':
+          description: Нет прав ADMIN
+
+  /api/cards/{id}:
+    get:
+      tags: [Карты]
+      summary: Карта по ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 1
+      responses:
+        '200':
+          description: Карта
+        '403':
+          description: Нет доступа
+        '404':
+          description: Не найдена
+
+    put:
+      tags: [Карты]
+      summary: Обновить карту (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardRequest'
+      responses:
+        '200':
+          description: Обновлена
+        '409':
+          description: Номер занят
+
+    delete:
+      tags: [Карты]
+      summary: Удалить карту (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Удалена
+        '404':
+          description: Не найдена
+
+  /api/cards/{id}/details:
+    get:
+      tags: [Карты]
+      summary: Полные детали карты (расшифрованный номер)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Детали карты
+        '403':
+          description: Нет доступа
+
+  /api/cards/{id}/block:
+    post:
+      tags: [Карты]
+      summary: Заблокировать карту
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Заблокирована
+        '404':
+          description: Не найдена
+
+  /api/cards/{id}/activate:
+    post:
+      tags: [Карты]
+      summary: Активировать карту (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Активирована
+        '400':
+          description: Истек срок
+
+  /api/cards/{id}/topup:
+    post:
+      tags: [Карты]
+      summary: Пополнить карту
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: amount
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: 0.01
+            maximum: 1000000
+            example: 1000.50
+      responses:
+        '200':
+          description: Пополнена
+        '400':
+          description: Сумма некорректна
+        '409':
+          description: Карта заблокирована
+
+  /api/transactions/transfer:
+    post:
+      tags: [Транзакции]
+      summary: Перевод между СВОИМИ картами (USER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+      responses:
+        '200':
+          description: Перевод успешен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Недостаточно средств / Карта неактивна
+
+  /api/transactions:
+    get:
+      tags: [Транзакции]
+      summary: История СВОИХ транзакций
+      parameters:
+        - $ref: '#/components/parameters/PageNumber'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: История транзакций
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfTransferResponse'
+
+  /api/transactions/{transactionId}:
+    get:
+      tags: [Транзакции]
+      summary: Детали транзакции
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "txn_12345"
+      responses:
+        '200':
+          description: Детали транзакции
+        '403':
+          description: Нет доступа
+        '404':
+          description: Не найдена
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT токен в заголовке `Authorization: Bearer <token>`
+
+  schemas:
+    JwtRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: "admin"
+        password:
+          type: string
+          format: password
+          example: "password"
+          writeOnly: true
+
+    JwtResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        type:
+          type: string
+          example: "Bearer"
+
+    UserRequest:
+      type: object
+      required: [username, password, role]
+      properties:
+        username:
+          type: string
+          example: "newuser"
+        password:
+          type: string
+          example: "SecurePass123!"
+          writeOnly: true
+        role:
+          type: string
+          enum: [ADMIN, USER]
+          example: "USER"
+
+    UserResponse:
+      type: object
+      properties:
+        userId:
+          type: integer
+          example: 1
+        username:
+          type: string
+          example: "admin"
+        roles:
+          type: array
+          items:
+            type: string
+          example: ["ADMIN"]
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-15T10:30:00"
+
+    CardResponse:
+      type: object
+      properties:
+        cardId:
+          type: integer
+          example: 1
+        maskedCardNumber:
+          type: string
+          example: "**** **** **** 3456"
+        status:
+          $ref: '#/components/schemas/CardStatus'
+        balance:
+          type: number
+          format: decimal
+          example: 15000.50
+
+    CardDetailsResponse:
+      type: object
+      properties:
+        cardId:
+          type: integer
+          example: 1
+        fullCardNumber:
+          type: string
+          example: "4532 0151 1283 0366"
+        ownerUsername:
+          type: string
+          example: "admin"
+        expiryDate:
+          type: string
+          format: date-time
+          example: "2026-12-31T23:59:59"
+        status:
+          $ref: '#/components/schemas/CardStatus'
+        balance:
+          type: number
+          example: 15000.50
+        createdAt:
+          type: string
+          format: date-time
+
+    CardRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          example: "user"
+        cardNumber:
+          type: string
+          pattern: '^\d{16}$'
+          example: "4532015112830366"
+        expiryDate:
+          type: string
+          format: date-time
+          example: "2026-12-31T23:59:59"
+
+    TransferRequest:
+      type: object
+      required: [fromCardNumber, toCardNumber, amount]
+      properties:
+        fromCardNumber:
+          type: string
+          example: "4532015112830366"
+        toCardNumber:
+          type: string
+          example: "5555555555554444"
+        amount:
+          type: number
+          minimum: 5
+          example: 1000.50
+
+    TransferResponse:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          example: "txn_12345"
+        fromCardMasked:
+          type: string
+          example: "**** **** **** 0366"
+        toCardMasked:
+          type: string
+          example: "**** **** **** 4444"
+        amount:
+          type: number
+          example: 1000.50
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+
+    CardStatus:
+      type: string
+      enum: [ACTIVE, BLOCKED, EXPIRED]
+      example: "ACTIVE"
+
+    TransactionStatus:
+      type: string
+      enum: [PENDING, SUCCESS, FAILED, CANCELLED]
+      example: "SUCCESS"
+
+    PageOfUserResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+        totalElements:
+          type: integer
+          example: 10
+        totalPages:
+          type: integer
+          example: 1
+        size:
+          type: integer
+          example: 10
+        number:
+          type: integer
+          example: 0
+
+    PageOfCardResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/CardResponse'
+        totalElements:
+          type: integer
+        totalPages:
+          type: integer
+
+    PageOfTransferResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransferResponse'
+        totalElements:
+          type: integer
+
+  parameters:
+    PageNumber:
+      name: page
+      in: query
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+      description: Номер страницы (0-based)
+
+    PageSize:
+      name: size
+      in: query
+      schema:
+        type: integer
+        default: 10
+        minimum: 1
+        maximum: 100
+      description: Размер страницы
+
+  responses:
+    ValidationError:
+      description: Ошибка валидации
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "VALIDATION_ERROR"
+              message:
+                type: string
+                example: "[amount: Сумма должна быть больше 5]"
